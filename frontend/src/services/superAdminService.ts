@@ -199,19 +199,17 @@ export const superAdminService = {
   },
 
   async crearUsuario(sociedadId: string, payload: NuevoUsuarioPayload): Promise<void> {
-    const supabase = getSupabaseClient()
-    const { error } = await supabase.functions.invoke('create-user', {
-      body: {
-        nombre: payload.nombre.trim(),
-        apellido: payload.apellido.trim(),
-        email: payload.email.trim(),
-        password: payload.password,
-        sociedad_id: sociedadId,
-        rol: payload.rol,
-        modulos: payload.modulos,
-      },
+    // Por invocarFuncion para mostrar el motivo real (p. ej. la política de
+    // contraseñas de Auth) en vez de "Edge Function returned a non-2xx status code".
+    await invocarFuncion('create-user', {
+      nombre: payload.nombre.trim(),
+      apellido: payload.apellido.trim(),
+      email: payload.email.trim(),
+      password: payload.password,
+      sociedad_id: sociedadId,
+      rol: payload.rol,
+      modulos: payload.modulos,
     })
-    if (error) throw new Error(error.message)
   },
 
   /**

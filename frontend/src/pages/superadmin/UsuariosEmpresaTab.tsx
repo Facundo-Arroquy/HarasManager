@@ -100,6 +100,9 @@ function CrearUsuarioModal({ sociedadNombre, sociedadId, onClose, onCreado, cata
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = 'Email inválido'
     if (!form.password)              e.password  = 'Requerido'
     else if (form.password.length < 8) e.password = 'Mínimo 8 caracteres'
+    // Misma política que exige Supabase Auth en el proyecto.
+    else if (!/[a-z]/.test(form.password) || !/[A-Z]/.test(form.password) || !/[0-9]/.test(form.password) || !/[^A-Za-z0-9]/.test(form.password))
+      e.password = 'Tiene que tener minúscula, mayúscula, número y símbolo'
     if (form.password && confirmar !== form.password) e.confirmar = 'Las contraseñas no coinciden'
     setErrors(e)
     return Object.keys(e).length === 0
@@ -158,7 +161,7 @@ function CrearUsuarioModal({ sociedadNombre, sociedadId, onClose, onCreado, cata
 
           <div className="space-y-1">
             <label className="text-xs font-medium text-zinc-400">Contraseña</label>
-            <PasswordInput value={form.password} onChange={(v) => setField('password', v)} placeholder="Mínimo 8 caracteres" error={errors.password} />
+            <PasswordInput value={form.password} onChange={(v) => setField('password', v)} placeholder="8+ con mayúscula, número y símbolo" error={errors.password} />
           </div>
 
           <div className="space-y-1">
