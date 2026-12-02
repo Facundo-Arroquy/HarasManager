@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Archive, RotateCcw, ChevronDown, ChevronUp, Lock } from 'lucide-react'
 import {
   vetLimiteService,
@@ -21,12 +21,17 @@ function formatFecha(iso: string | null): string {
 }
 
 /**
- * Caballos propios dados de baja, con opción de reactivarlos.
+ * Caballos dados de baja que el vet puede reactivar: los propios y los de las
+ * empresas a las que tiene acceso (`get_caballos_vet_inactivos`).
  *
  * Existe porque el modal de regularización del límite freemium le promete al
  * vet que las bajas son recuperables — sin esta vista esa promesa era falsa:
  * el caballo desaparecía de todos los listados (`get_caballos_veterinario`
- * filtra `activo = true`) y solo se recuperaba a mano desde la base.
+ * filtra `activo = true`) y solo se recuperaba a mano desde la base. Lo mismo
+ * pasaba con un caballo de empresa que el vet daba de baja.
+ *
+ * El cupo del plan solo rige sobre los propios: uno de empresa se puede
+ * reactivar siempre, igual que en `reactivar_caballos_veterinario`.
  *
  * No se renderiza nada si el vet no tiene caballos dados de baja.
  */
@@ -34,13 +39,16 @@ export default function CaballosDadosDeBajaVet({ onCambio }: Props) {
   const [caballos,   setCaballos]   = useState<CaballoInactivoVet[]>([])
   const [estado,     setEstado]     = useState<EstadoLimiteVet | null>(null)
   const [seleccion,  setSeleccion]  = useState<Set<string>>(new Set())
-  // Arranca abierta: solo se renderiza si hay caballos dados de baja, y el vet
-  // que acaba de regularizar el límite viene justamente a buscarlos. Plegada
-  // por defecto era un encabezado finito muy fácil de pasar por alto.
+  // Arranca abierta si hay propios: el vet que acaba de regularizar el límite
+  // viene justamente a buscarlos, y plegada era un encabezado finito muy fácil
+  // de pasar por alto. Si solo hay caballos de empresa arranca plegada, para
+  // que una lista larga de bajas viejas no empuje el resto del panel.
   const [abierto,    setAbierto]    = useState(true)
   const [cargando,   setCargando]   = useState(true)
   const [procesando, setProcesando] = useState(false)
   const [error,      setError]      = useState('')
+  // Recargar después de reactivar no tiene que volver a plegar/abrir la lista.
+  const primeraCargaHecha = useRef(false)
 
   async function cargar() {
     setCargando(true)
@@ -53,6 +61,10 @@ export default function CaballosDadosDeBajaVet({ onCambio }: Props) {
       setCaballos(lista)
       setEstado(est)
       setSeleccion(new Set())
+      if (!primeraCargaHecha.current) {
+        primeraCargaHecha.current = true
+        setAbierto(lista.some((c) => c.propio))
+      }
     } catch (e) {
       setError(mensajeError(e, 'No se pudieron cargar los caballos dados de baja.'))
     } finally {
@@ -85,9 +97,12 @@ export default function CaballosDadosDeBajaVet({ onCambio }: Props) {
   // Reactivar vuelve a llenar el cupo del límite que le aplica al vet — el del
   // plan gratuito o el de la membresía. El backend rechaza si se pasa; acá se
   // muestra antes para que no sea un error sorpresa después de seleccionar.
+  // Solo los propios consumen cupo: los de empresa no se cuentan ni se bloquean.
   const cupo = Math.max((estado?.limite ?? 0) - (estado?.caballos_propios ?? 0), 0)
+  const hayPropios = caballos.some((c) => c.propio)
+  const propiosSeleccionados = caballos.filter((c) => c.propio && seleccion.has(c.id)).length
 
-  const excede = seleccion.size > cupo
+  const excede = propiosSeleccionados > cupo
   const puedeReactivar = seleccion.size > 0 && !excede && !procesando
 
   function toggle(id: string) {
@@ -134,28 +149,29 @@ export default function CaballosDadosDeBajaVet({ onCambio }: Props) {
 
       {abierto && (
         <>
-          {cupo === 0 ? (
+          {!hayPropios ? null : cupo === 0 ? (
             <div className="flex items-start gap-2 px-4 py-3 bg-amber-50 border-b border-amber-100">
               <Lock size={13} className="text-amber-500 shrink-0 mt-0.5" />
               <p className="text-xs text-amber-800 leading-relaxed">
                 {estado?.suscripcion_activa
                   ? <>Ya estás usando los {estado?.limite} caballos que incluye tu membresía. Para
-                      reactivar alguno, primero dá de baja otro.</>
+                      reactivar alguno de los tuyos, primero dá de baja otro.</>
                   : <>Ya estás usando los {estado?.limite} caballos del plan gratuito. Para reactivar
-                      alguno, primero dá de baja otro o activá tu membresía.</>}
+                      alguno de los tuyos, primero dá de baja otro o activá tu membresía.</>}
               </p>
             </div>
           ) : (
             <p className="px-4 py-2 text-[11px] text-slate-400 border-b border-slate-100">
-              {`Podés reactivar hasta ${cupo} ${cupo === 1 ? 'caballo' : 'caballos'} `}
+              {`Podés reactivar hasta ${cupo} ${cupo === 1 ? 'caballo propio' : 'caballos propios'} `}
               {estado?.suscripcion_activa ? 'con tu membresía.' : 'con el plan gratuito.'}
+              {' Los de empresa no cuentan para el límite.'}
             </p>
           )}
 
           <div className="divide-y divide-slate-100">
             {caballos.map((c) => {
               const marcado = seleccion.has(c.id)
-              const bloqueado = cupo === 0 && !marcado
+              const bloqueado = c.propio && cupo === 0 && !marcado
               return (
                 <label
                   key={c.id}
@@ -173,7 +189,8 @@ export default function CaballosDadosDeBajaVet({ onCambio }: Props) {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-slate-800 truncate">{c.nombre}</p>
                     <p className="text-[11px] text-slate-400 truncate">
-                      {[c.categoria, c.raza_nombre].filter(Boolean).join(' · ') || 'Sin datos'}
+                      {[c.propio ? 'Propio' : (c.empresa_nombre ?? 'Compartido'), c.categoria, c.raza_nombre]
+                        .filter(Boolean).join(' · ')}
                       {' · baja '}{formatFecha(c.fecha_baja)}
                       {c.consultas > 0 && ` · ${c.consultas} ${c.consultas === 1 ? 'consulta' : 'consultas'}`}
                     </p>
@@ -187,7 +204,7 @@ export default function CaballosDadosDeBajaVet({ onCambio }: Props) {
             {error && <p className="text-xs text-rose-600">{error}</p>}
             {excede && (
               <p className="text-xs text-amber-700">
-                Seleccionaste {seleccion.size} y solo podés reactivar {cupo}.
+                Seleccionaste {propiosSeleccionados} propios y solo podés reactivar {cupo}.
               </p>
             )}
             <button
