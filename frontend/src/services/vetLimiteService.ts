@@ -27,7 +27,10 @@ export interface CaballoPropioVet {
   ultima_consulta:  string | null
 }
 
-/** Caballo propio dado de baja, candidato a reactivación. */
+/**
+ * Caballo dado de baja que el vet puede reactivar: uno propio o uno de una
+ * empresa a la que tiene acceso (`acceso_vet` o `acceso_vet_sociedad`).
+ */
 export interface CaballoInactivoVet {
   id:               string
   nombre:           string
@@ -38,6 +41,10 @@ export interface CaballoInactivoVet {
   /** Aproximada por `updated_at`: no hay columna de fecha de baja en `caballo`. */
   fecha_baja:       string
   consultas:        number
+  sociedad_id:      string | null
+  empresa_nombre:   string | null
+  /** true → propio del vet: reactivarlo consume cupo del plan. */
+  propio:           boolean
 }
 
 export const vetLimiteService = {
@@ -91,7 +98,7 @@ export const vetLimiteService = {
 
   async listarInactivos(): Promise<CaballoInactivoVet[]> {
     const supabase = getSupabaseClient()
-    const { data, error } = await supabase.rpc('get_caballos_propios_vet_inactivos')
+    const { data, error } = await supabase.rpc('get_caballos_vet_inactivos')
     if (error) throw error
     return (data ?? []) as CaballoInactivoVet[]
   },
@@ -100,7 +107,8 @@ export const vetLimiteService = {
    * Reactiva caballos dados de baja. La función de base aplica el mismo gate
    * que el alta: sin suscripción vigente solo se puede reactivar hasta llenar
    * el cupo del plan gratuito, para que dar de baja y reactivar no sea una
-   * forma trivial de evadir el límite.
+   * forma trivial de evadir el límite. El cupo solo cuenta los propios: los
+   * caballos de empresa del lote no lo consumen.
    */
   async reactivarLote(ids: string[]): Promise<number> {
     const supabase = getSupabaseClient()
